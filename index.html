@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demand Controller Twin</title>
+<meta name="claude:search" content="An interactive teaching simulator of a maximum demand (MD) controller in a small powerloom unit. It simulates every 15-minute demand window for a month, shows when the controller trips a loom to stay under a 20 kW tariff line, and compares the monthly electricity bill, production lost, warning methods and payback. Also called a demand controller calculator or load-shedding energy audit case study.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field engineer's teaching tool — calm, exact, every number traceable.
+   IDEA: the demand meter on a loom shed's wall: a strip chart of 15-minute windows against the 20 kW line.
+   PICTURE: the worst day's 96 windows as bars, the 19 kW clip and 20 kW line drawn across, trips marked.
+   COLOUR and TYPE: Elysian forest green band, amber for demand, red for the line; Playfair Display + Rubik.
+   LAYOUT: chart and bill readout first, controls beside results, then lessons and assumptions. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f2,#0f1714);--ink:light-dark(#182622,#e6eee8);--mut:light-dark(#4e5f58,#9fb2a9);--card:light-dark(#ffffff,#17241f);--line:light-dark(#d8e0db,#2a3a33);--heat:light-dark(#c46a14,#ffa64d);--water:light-dark(#22719f,#6fb6e6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Playfair Display",Georgia,serif;line-height:1.08;text-wrap:balance;margin:0}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:12px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:#182622;color:#f3efe8}
+.top h1{font-size:clamp(32px,4.6vw,52px);color:#fff9f3}
+.top p{max-width:70ch;color:#cfdbd4;margin:10px 0 0}
+.tag{font-size:13px;color:#ffa64d;margin-top:12px}
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;margin-top:26px}
+.meter{background:#22342f;border-radius:14px;padding:14px 14px 8px}
+.meter h3{margin:0 0 4px;font:500 15px Rubik,sans-serif;color:#cfdbd4}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.read{display:grid;gap:14px;align-content:center}
+.big{background:#0c1512;border-radius:14px;padding:18px 20px}
+.big b{display:block;font:600 clamp(32px,4.6vw,48px)/1.05 Rubik,sans-serif;color:#ffa64d}
+.big span{color:#cfdbd4;font-size:15px}
+.verdict{font-size:16px;color:#f3efe8;border-left:3px solid #ffa64d;padding-left:12px;margin:0}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.presets button{font:500 15px Rubik,sans-serif;min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid #4d6a5f;background:transparent;color:#f3efe8;cursor:pointer}
+.presets button.on{background:#ffa64d;color:#182622;border-color:#ffa64d}
+.presets button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:#cfdbd4;margin-top:6px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+@media(max-width:860px){.hero{grid-template-columns:1fr}}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>Demand controller twin</h1>
+  <p>A small powerloom unit on a low-tension industrial connection. Stay at or under 20 kW and the bill is a flat fee plus per-kWh units. Cross it for a few months and the utility moves the connection, automatically and for good, to a category with a demand charge, a higher rate, kVAh billing and a bigger security deposit. The controller clips demand at 19 kW by tripping a loom. Is it worth it?</p>
+  <div class="tag">Illustrative model with assumed values; tariff from a Maharashtra regulator's order for FY 2026-27. Not any real mill's data. Built with AI assistance.</div>
+  <div class="presets" id="presets" role="group" aria-label="Scenarios"></div>
+  <div class="hero">
+    <div class="meter">
+      <h3 id="dayTitle">Worst day of the month: demand in each 15-minute window</h3>
+      <div class="fig" id="dayfig"><svg id="ds" role="img" aria-label="Bar chart of demand in each 15-minute window of the worst day"></svg></div>
+      <div class="key"><span><i style="background:#ffa64d"></i>Demand</span><span><i style="background:#ff6b5a"></i>Trip: a loom shed</span><span><i style="background:#ff6b5a;height:2px"></i>20 kW line</span><span><i style="background:#cfdbd4;height:2px"></i>19 kW clip</span></div>
+    </div>
+    <div class="read">
+      <div class="big"><b id="bSave" class="num">₹0</b><span id="lSave">saved over 24 months, against ignoring it</span></div>
+      <div class="big"><b id="bTrips" class="num">0</b><span id="lTrips">trips a month</span></div>
+      <p class="verdict" id="verdict"></p>
+    </div>
+  </div>
+</div></header>
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+fieldset{border:1px solid var(--line);border-radius:12px;padding:12px 16px 6px;margin:0 0 14px;background:var(--card)}
+legend{font-weight:600;padding:0 6px}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin:8px 0 12px}
+.ctl label{font-size:15px}.ctl output{font-weight:600;color:var(--heat);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctl input[type=range]{grid-column:1/-1;width:100%;height:32px;accent-color:#c46a14}
+.ctl select{grid-column:1/-1;font:16px Rubik,sans-serif;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.ctl small{grid-column:1/-1;color:var(--mut);font-size:13px}
+input:focus-visible,select:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.tile b{display:block;font:600 clamp(21px,2.5vw,27px)/1.15 Rubik,sans-serif}
+.tile span{color:var(--mut);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:right}th{font-weight:600}
+.fig2{position:relative;min-height:260px;margin-top:8px}.fig2>svg{position:absolute;inset:0;width:100%;height:100%}
+@media(max-width:860px){.work{grid-template-columns:1fr}}
+@media(max-width:420px){.tiles{grid-template-columns:1fr}}
+</style>
+<main class="band"><div class="wrap work">
+  <section aria-label="Inputs"><h2>Set up the unit</h2><div id="controls"></div></section>
+  <section aria-label="Results">
+    <h2>The month in rupees</h2>
+    <div class="scroll"><table id="bill"></table></div>
+    <div class="tiles" id="tiles" style="margin-top:16px"></div>
+    <h2 style="margin-top:28px">24 months: ignore it, or control it</h2>
+    <p style="margin:0;color:var(--mut)">Extra cost since today, above what a unit that naturally stays under the line would pay: penalties, the higher category, the security deposit, or the controller with its lost production and fabric faults. The marker shows the month the category changes for good.</p>
+    <div class="fig2" id="yrfig"><svg id="ys" role="img" aria-label="Cumulative cost over 24 months for ignoring the line versus using the controller"></svg></div>
+  </section>
+</div></main>
+
+<style>
+.lessons{background:var(--card);border-top:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+ol{padding-left:22px;margin:0}ol li{margin-bottom:12px}
+a{color:var(--water)}
+footer{background:#182622;color:#cfdbd4;font-size:14px}
+@media(max-width:860px){.cols{grid-template-columns:1fr}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}}
+</style>
+<section class="band lessons"><div class="wrap cols">
+  <div>
+    <h2>Try this</h2>
+    <ol>
+      <li><b>Start from "Ignore it".</b> How many slots cross 20 kW in a month? Then look at the 24-month chart: when does the cost become permanent?</li>
+      <li><b>Try "Monitor only".</b> Nothing is tripped; the controller just counts. What would it have done, and what money was at stake? This is how an owner learns to trust it.</li>
+      <li><b>Switch to "Controller, as installed".</b> How many trips does it take to hold the line, and what do they cost in loom-hours?</li>
+      <li><b>Change the slot from 15 to 30 or 60 minutes.</b> Longer slots average out short surges. What happens to the trips?</li>
+      <li><b>Change the warning from buzzer and light to strobe and wristband.</b> Trips stay the same, but defects fall. Why does the warning matter even when it can't prevent a trip?</li>
+      <li><b>Turn rotation on.</b> The same trips, spread across looms. Who carries the loss now?</li>
+      <li><b>Try "Outgrown: 22 looms".</b> When does tripping cost more than crossing the line, and what does APFC change?</li>
+    </ol>
+  </div>
+  <div>
+    <h2>What this model assumes</h2>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Item</th><th>Value used</th></tr></thead>
+      <tbody>
+        <tr><td>Tariff</td><td>LT industry, FY 2026-27, from the Maharashtra regulator's order (Case 75 of 2025, 25 Mar 2026): up to 20 kW, ₹650 a connection a month + ₹7.86/kWh; above 20 kW, ₹420/kVA a month + ₹9.19/kVAh (energy + wheeling)</td></tr>
+        <tr><td>Maximum demand</td><td>The meter averages demand over each slot (15, 30 or 60 minutes, by connection); the month's highest slot is the maximum demand</td></tr>
+        <tr><td>Crossing the line</td><td>Each month with maximum demand above 20 kW pays a penalty on the excess (your input). After the set number of such months the utility changes the category automatically and for good: above-20 kW rates every month, plus a bigger security deposit (your input; money locked up with the utility). There is no warning and no way back</td></tr>
+        <tr><td>Looms</td><td>Each runs in a window with the set probability; the rest are stopped for breaks, beam changes or repairs. Random but fixed (seeded), so every scenario sees the same month</td></tr>
+        <tr><td>Controller</td><td>When a window's demand would pass the clip, it trips enough looms (in the weavers' chosen order, or rotating) to get under it; each stays off for that window and is restarted by hand</td></tr>
+        <tr><td>Warnings</td><td>Share of trips where the weaver stops cleanly in time: none 0%, buzzer and light 30%, strobe on the loom 70%, strobe and wristband 90%. Each unclean stop costs the defect value set. With a good warning, most fabric damage is avoidable</td></tr>
+        <tr><td>Monitor only</td><td>The controller logs what it would have tripped but stops nothing; the bill is as if it were not there</td></tr>
+        <tr><td>Production</td><td>Each loom-hour lost costs the margin set</td></tr>
+        <tr><td>APFC</td><td>Raises power factor to 0.98; it matters only above 20 kW, where kVA and kVAh are billed</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">Elysian Trails · Engineering learning modules. A teaching model with assumed values; check every number, and the current tariff, on site before any decision. Built with AI assistance.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const CTL=[
+ {g:'The loom shed'},
+ {id:'n',l:'Looms installed',min:4,max:30,step:1,v:16,u:''},
+ {id:'kw',l:'Power per running loom',min:0.5,max:2.5,step:0.05,v:1.1,u:' kW'},
+ {id:'p',l:'Share of time each loom runs',min:50,max:98,step:1,v:85,u:'%'},
+ {id:'aux',l:'Lights, fans and other small loads',min:0,max:4,step:0.1,v:0.8,u:' kW'},
+ {id:'xkw',l:'Extra machine (winder etc.)',min:0,max:6,step:0.1,v:2.2,u:' kW'},
+ {id:'xp',l:'Share of time the extra machine runs',min:0,max:100,step:1,v:15,u:'%'},
+ {id:'pf',l:'Power factor',min:0.7,max:1,step:0.01,v:0.9,u:''},
+ {id:'apfc',l:'Capacitor bank (APFC)',type:'select',opts:[['off','No'],['on','Yes, PF held at 0.98']],v:'off'},
+ {g:'The meter and the utility'},
+ {id:'slot',l:'Demand slot',type:'select',opts:[['15','15 minutes'],['30','30 minutes'],['60','60 minutes']],v:'15'},
+ {id:'pen',l:'Penalty per kVA above the line, per month',min:0,max:3000,step:20,v:840,u:' ₹',note:'Assumed: twice the demand charge. Use the figure from your tariff conditions.'},
+ {id:'months',l:'Months over the line before the automatic change',min:1,max:6,step:1,v:3,u:''},
+ {id:'dep',l:'Extra security deposit after the change',min:0,max:300000,step:5000,v:50000,u:' ₹',note:'Assumed. Money locked up with the utility.'},
+ {g:'The controller'},
+ {id:'ctrl',l:'Demand controller',type:'select',opts:[['off','Not installed'],['mon','Monitor only (logs, trips nothing)'],['on','Installed and tripping']],v:'on'},
+ {id:'clip',l:'Clip setting',min:15,max:20,step:0.5,v:19,u:' kW',note:'The line is 20 kW; the clip leaves headroom.'},
+ {id:'warn',l:'Warning before a trip',type:'select',opts:[['none','None'],['buzz','Buzzer and light'],['strobe','Strobe on the loom'],['band','Strobe and wristband']],v:'buzz'},
+ {id:'rot',l:'Which loom trips',type:'select',opts:[['fixed','The weavers\' chosen loom first'],['rot','Rotate among looms']],v:'fixed'},
+ {g:'Money'},
+ {id:'margin',l:'Margin per loom-hour',min:20,max:300,step:5,v:100,u:' ₹'},
+ {id:'defect',l:'Cost of one unclean stop (fabric fault)',min:0,max:1000,step:10,v:150,u:' ₹'},
+ {id:'cost',l:'Controller, installed (your quote)',min:5000,max:150000,step:5000,v:40000,u:' ₹'}
+];
+const PRESETS=[
+ {n:'Ignore it',s:{n:16,ctrl:'off',apfc:'off',warn:'buzz',rot:'fixed'}},
+ {n:'Monitor only',s:{n:16,ctrl:'mon',apfc:'off',warn:'buzz',rot:'fixed'}},
+ {n:'Controller, as installed',s:{n:16,ctrl:'on',apfc:'off',warn:'buzz',rot:'fixed'}},
+ {n:'Better warnings + rotation',s:{n:16,ctrl:'on',apfc:'off',warn:'band',rot:'rot'}},
+ {n:'Outgrown: 22 looms',s:{n:22,ctrl:'on',apfc:'off',warn:'band',rot:'rot'}}
+];
+const S={};CTL.forEach(c=>{if(c.id)S[c.id]=c.v});
+try{const sv=JSON.parse(localStorage.getItem('mdtwin.v2')||'null');if(sv)for(const k in sv)if(k in S)S[k]=sv[k]}catch(e){}
+const fmt=(x,d=0)=>Number(x).toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
+const rs=x=>(x<0?'−':'')+'₹'+fmt(Math.abs(x));
+const lakh=x=>(x<0?'−':'')+'₹'+fmt(Math.abs(x)/1e5,1)+' lakh';
+
+$('controls').innerHTML=(()=>{let h='',open=false;CTL.forEach(c=>{
+ if(c.g){if(open)h+='</fieldset>';h+='<fieldset><legend>'+c.g+'</legend>';open=true;return}
+ if(c.type==='select'){h+='<div class="ctl"><label for="'+c.id+'">'+c.l+'</label><span></span><select id="'+c.id+'">'+c.opts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select></div>';return}
+ h+='<div class="ctl"><label for="'+c.id+'">'+c.l+'</label><output id="o_'+c.id+'"></output><input type="range" id="'+c.id+'" min="'+c.min+'" max="'+c.max+'" step="'+c.step+'">'+(c.note?'<small>'+c.note+'</small>':'')+'</div>'});
+ return h+'</fieldset>'})();
+$('presets').innerHTML=PRESETS.map((p,i)=>'<button type="button" data-i="'+i+'">'+p.n+'</button>').join('');
+
+// fixed random month: 30 days x 96 quarter-hours, up to 30 looms + extra machine + clean-stop draws
+const W=2880,NMAX=30;
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rng(20261214),RL=new Float32Array(W*NMAX),RX=new Float32Array(W),RC=new Float32Array(W*8);
+for(let i=0;i<RL.length;i++)RL[i]=R();for(let i=0;i<W;i++)RX[i]=R();for(let i=0;i<RC.length;i++)RC[i]=R();
+const LINE=20,T={fixA:650,eA:7.86,dB:420,eB:9.19};
+const CLEAN={none:0,buzz:0.3,strobe:0.7,band:0.9};
+
+function sim(s){
+ const n=s.n,kw=+s.kw,p=s.p/100,pf=s.apfc==='on'?0.98:+s.pf,mode=s.ctrl,clip=+s.clip,k=(+s.slot)/15,apply=mode==='on',act=mode!=='off';
+ const raw=new Float64Array(W),d=new Float64Array(W),shedQ=new Int16Array(W),ons=[];
+ for(let w=0;w<W;w++){const on=[];for(let l=0;l<n;l++)if(RL[w*NMAX+l]<p)on.push(l);ons.push(on);
+  raw[w]=+s.aux+(RX[w]<s.xp/100?+s.xkw:0)+on.length*kw;d[w]=raw[w]}
+ let over=0,trips=0,shedTot=0,unclean=0,rot=0,mdRaw=0,mdAfter=0;const perLoom=new Array(n).fill(0);
+ const slots=W/k,slotRaw=new Float64Array(slots),slotAfter=new Float64Array(slots),slotShed=new Int16Array(slots);
+ for(let j=0;j<slots;j++){
+  const w0=j*k;let sum=0;for(let i=0;i<k;i++)sum+=raw[w0+i];const avg=sum/k;slotRaw[j]=avg;
+  if(avg>LINE+1e-9)over++;mdRaw=Math.max(mdRaw,avg);
+  if(act&&avg>clip){
+   let need=Math.ceil(((avg-clip)*k)/kw-1e-9);
+   const order=[...Array(k).keys()].sort((a,b)=>raw[w0+b]-raw[w0+a]);
+   let ev=0;
+   for(const i of order){const w=w0+i,on=ons[w];let cap=on.length-shedQ[w];
+    while(need>0&&cap>0){
+     let idx;if(s.rot==='rot'){let t=0;do{idx=rot%n;rot++;t++}while(!on.includes(idx)&&t<n)}else{idx=on[shedQ[w]]}
+     if(idx!=null&&idx<n)perLoom[idx]++;
+     if(RC[w*8+(shedQ[w]%8)]>=CLEAN[s.warn])unclean++;
+     shedQ[w]++;cap--;need--;ev++;if(apply)d[w]-=kw}}
+   if(ev){trips++;shedTot+=ev;slotShed[j]=ev}
+  }
+  let sa=0;for(let i=0;i<k;i++)sa+=d[w0+i];slotAfter[j]=sa/k;mdAfter=Math.max(mdAfter,slotAfter[j]);
+ }
+ let kwh=0;for(let w=0;w<W;w++)kwh+=d[w]*0.25;
+ const md=apply?mdAfter:mdRaw,crossed=md>LINE+1e-9;
+ const billLow=T.fixA+kwh*T.eA;
+ const pen=crossed?Math.max(0,(md-LINE)/pf)*s.pen:0;
+ const billHigh=(md/pf)*T.dB+(kwh/pf)*T.eB;
+ const loomH=shedTot*0.25*(apply?1:0)+0, wouldH=shedTot*0.25;
+ const prodLoss=apply?loomH*s.margin:0,defects=apply?unclean*s.defect:0;
+ const maxShare=shedTot?Math.max(...perLoom)/shedTot:0;
+ const dayTrips=new Array(30).fill(0),perDay=96/k;for(let j=0;j<slots;j++)dayTrips[Math.floor(j/perDay)]+=slotShed[j];
+ let worst=0;
+ if(act){for(let i=1;i<30;i++)if(dayTrips[i]>dayTrips[worst])worst=i}
+ else{let bv=-1;for(let dd=0;dd<30;dd++){let m=0;for(let j=dd*perDay;j<(dd+1)*perDay;j++)m=Math.max(m,slotRaw[j]);if(m>bv){bv=m;worst=dd}}}
+ return {md,mdRaw,crossed,kwh,billLow,billHigh,pen,over,trips,shedTot,loomH,wouldH,prodLoss,defects,unclean,maxShare,worst,slotRaw,slotAfter,slotShed,perDay,pf,mode};
+}
+// 24-month cumulative cost; month 0 = today (controller bought then)
+function path(m,s,withCtrl){
+ const out=[withCtrl?+s.cost:0];let tot=out[0],switched=false,overMonths=0,switchAt=null;
+ for(let mo=1;mo<=24;mo++){
+  let c;
+  if(switched)c=m.billHigh;
+  else if(m.crossed){overMonths++;c=m.billLow+m.pen;if(overMonths>=s.months){switched=true;switchAt=mo+1}}
+  else c=m.billLow;
+  if(switchAt===mo)c+=+s.dep;
+  if(withCtrl)c+=m.prodLoss+m.defects;
+  tot+=c;out.push(tot);
+ }
+ return {cum:out,switchAt};
+}
+function render(){
+ CTL.forEach(c=>{if(!c.id)return;$(c.id).value=S[c.id];if(c.type!=='select'){const dp=c.step<0.1?2:(c.step<1?1:0);$('o_'+c.id).textContent=(c.u===' ₹'?'₹'+fmt(S[c.id]):fmt(S[c.id],dp)+c.u)}});
+ const base=sim(Object.assign({},S,{ctrl:'off'})),m=sim(S);
+ const ig=path(base,S,false),co=path(m,S,S.ctrl==='on');
+ const save24=ig.cum[24]-co.cum[24];
+ const on=S.ctrl==='on',mon=S.ctrl==='mon';
+ const highMonthly=base.billHigh-base.billLow;
+ $('bSave').textContent=on?lakh(save24):(mon?lakh(ig.cum[24]-path(sim(Object.assign({},S,{ctrl:'on'})),S,true).cum[24]):(base.crossed?lakh(ig.cum[24]-24*base.billLow):'₹0'));
+ $('lSave').textContent=on?'saved over 24 months, against ignoring it':(mon?'what tripping would save over 24 months, as logged':(base.crossed?'extra paid over 24 months for crossing the line':'extra paid over 24 months: demand stays under the line'));
+ $('bTrips').textContent=on?fmt(m.trips):(mon?fmt(m.trips):fmt(base.over));
+ $('lTrips').textContent=on?'slots with a trip this month':(mon?'slots where it would have tripped (nothing stopped)':'slots above 20 kW this month');
+ let v;
+ if(S.ctrl==='off')v=base.crossed?'Demand crossed 20 kW in '+fmt(base.over)+' slots this month. Penalty months first, then after '+S.months+' the category changes automatically and for good: '+rs(highMonthly)+' more every month, plus a '+rs(+S.dep)+' deposit. No warning, no way back.':'Demand stays under 20 kW this month: no controller needed yet.';
+ else if(mon)v='Monitor only: nothing was stopped. It would have tripped in '+fmt(m.trips)+' slots ('+fmt(m.wouldH,1)+' loom-hours) and kept the unit in the cheaper category. Show the owner this log before switching tripping on.';
+ else if(!base.crossed)v='Demand stays under 20 kW even without the controller: for now it is insurance, not savings.';
+ else if(m.crossed)v='Even with tripping, demand crosses the line: the clip is set too high. Lower it.';
+ else if(save24>0)v='The controller pays: '+lakh(save24)+' saved over 24 months against ignoring it, after '+fmt(m.loomH,1)+' loom-hours lost a month'+(S.warn==='buzz'||S.warn==='none'?'. Better warnings would avoid most fabric faults.':'.');
+ else v='The unit has outgrown the 20 kW slab: tripping now costs more than the higher category. Move up deliberately, with APFC to keep kVA and kVAh low.';
+ $('verdict').textContent=v;
+ const ctrlCol=on?'With the controller':(mon?'Monitor only':'Same, no controller');
+ const rows=[
+  ['','Ignore it: penalty months','Ignore it: after the change (for good)',ctrlCol],
+  ['Maximum demand',fmt(base.mdRaw,1)+' kW',fmt(base.mdRaw,1)+' kW',fmt(m.md,1)+' kW'],
+  ['Category billed','Up to 20 kW + penalty','Above 20 kW',m.crossed?(on?'Above 20 kW':'Up to 20 kW + penalty'):'Up to 20 kW'],
+  ['Electricity bill',rs(base.billLow+base.pen),rs(base.billHigh),rs(m.crossed&&!on?m.billLow+m.pen:m.billLow)],
+  ['Production lost to trips','—','—',on?rs(m.prodLoss):'—'],
+  ['Fabric faults from sudden stops','—','—',on?rs(m.defects):'—'],
+  ['Total a month',rs(base.crossed?base.billLow+base.pen:base.billLow),rs(base.crossed?base.billHigh:base.billLow),rs((m.crossed&&!on?m.billLow+m.pen:m.billLow)+(on?m.prodLoss+m.defects:0))]
+ ];
+ $('bill').innerHTML='<thead><tr>'+rows[0].map((c,i)=>'<th'+(i?' class="r"':'')+'>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(1).map((r,j)=>'<tr'+(j===rows.length-2?' style="font-weight:600"':'')+'>'+r.map((c,i)=>'<td'+(i?' class="r num"':'')+'>'+c+'</td>').join('')+'</tr>').join('')+'</tbody>';
+ const netM=(base.crossed?base.billHigh:base.billLow)-m.billLow-m.prodLoss-m.defects;
+ const pay=on&&netM>0?S.cost/netM:Infinity;
+ const T2=[
+  [on?fmt(m.loomH,1)+' h':(mon?fmt(m.wouldH,1)+' h':'—'),on?'loom-hours lost to trips a month':'loom-hours it would trip a month'],
+  [on?fmt(m.unclean):'—','unclean stops (fabric faults) a month'],
+  [act(m)&&m.shedTot?fmt(m.maxShare*100)+'%':'—','of all trips fall on the most-tripped loom'],
+  [isFinite(pay)?(pay<1?'under 1 month':fmt(pay,1)+' months'):'—','payback on the controller, once the category would have changed'],
+  [rs(highMonthly),'more every month after the automatic change (PF '+fmt(base.pf,2)+')'],
+  [ig.switchAt?'Month '+ig.switchAt:'Never','first month billed in the higher category, for good, if ignored']
+ ];
+ $('tiles').innerHTML=T2.map(t=>'<div class="tile"><b class="num">'+t[0]+'</b><span>'+t[1]+'</span></div>').join('');
+ document.querySelectorAll('#presets button').forEach(b=>{const p=PRESETS[b.dataset.i].s;b.classList.toggle('on',Object.keys(p).every(k=>String(S[k])===String(p[k])))});
+ last={m,ig,co,base0:base.billLow};drawDay();drawYear();
+ try{localStorage.setItem('mdtwin.v2',JSON.stringify(S))}catch(e){}
+}
+function act(m){return m.mode!=='off'}
+const ds=$('ds'),ys=$('ys');let last=null;
+function drawDay(){
+ if(!last)return;const m=last.m;const W2=ds.clientWidth,H=ds.clientHeight;if(!W2||!H)return;
+ const L=34,Rr=8,Tp=10,B=26,per=m.perDay,j0=m.worst*per;
+ const raw=Array.from(m.slotRaw.slice(j0,j0+per)),aft=Array.from(m.slotAfter.slice(j0,j0+per)),sh=Array.from(m.slotShed.slice(j0,j0+per));
+ const ymax=Math.max(24,Math.ceil(Math.max(...raw)+1));
+ const bw=(W2-L-Rr)/per,X=i=>L+i*bw,Y=y=>Tp+(1-y/ymax)*(H-Tp-B);
+ let s='';
+ for(const t of [0,5,10,15,20]){if(t>ymax)continue;s+='<line x1="'+L+'" x2="'+(W2-Rr)+'" y1="'+Y(t)+'" y2="'+Y(t)+'" stroke="#3b5048"/><text x="'+(L-6)+'" y="'+(Y(t)+4)+'" text-anchor="end" font-size="11" fill="#9fb8ad">'+t+'</text>'}
+ for(const hh of [0,6,12,18,24]){s+='<text x="'+X(hh*per/24)+'" y="'+(H-8)+'" text-anchor="'+(hh===0?'start':hh===24?'end':'middle')+'" font-size="11" fill="#9fb8ad">'+(hh===24?'24:00':String(hh).padStart(2,'0')+':00')+'</text>'}
+ const applied=S.ctrl==='on';
+ raw.forEach((r,i)=>{const dd=applied?aft[i]:r;s+='<rect x="'+(X(i)+bw*0.12)+'" y="'+Y(dd)+'" width="'+Math.max(1,bw*0.76)+'" height="'+(Y(0)-Y(dd))+'" fill="#ffa64d"/>';
+  if(sh[i]&&applied)s+='<rect x="'+(X(i)+bw*0.12)+'" y="'+Y(r)+'" width="'+Math.max(1,bw*0.76)+'" height="'+(Y(aft[i])-Y(r))+'" fill="#ff6b5a"/>';
+  if(sh[i]&&S.ctrl==='mon')s+='<circle cx="'+(X(i)+bw/2)+'" cy="'+(Y(r)-5)+'" r="2.5" fill="#ff6b5a"/>'});
+ s+='<line x1="'+L+'" x2="'+(W2-Rr)+'" y1="'+Y(20)+'" y2="'+Y(20)+'" stroke="#ff6b5a" stroke-width="2"/>';
+ if(S.ctrl!=='off')s+='<line x1="'+L+'" x2="'+(W2-Rr)+'" y1="'+Y(+S.clip)+'" y2="'+Y(+S.clip)+'" stroke="#cfdbd4" stroke-width="1.5" stroke-dasharray="6 4"/>';
+ s+='<text x="'+(W2-Rr-4)+'" y="'+(Y(20)-5)+'" text-anchor="end" font-size="12" fill="#ff9a8c">20 kW line</text>';
+ s+='<text x="'+L+'" y="'+(Tp+2)+'" font-size="11" fill="#9fb8ad" dy="-1">kW</text>';
+ ds.innerHTML=s;
+ $('dayTitle').textContent='Day '+(m.worst+1)+(S.ctrl==='off'?', the day with the highest peak':', the day with most '+(S.ctrl==='mon'?'would-be ':'')+'trips')+': demand in each '+S.slot+'-minute slot';
+}
+function drawYear(){
+ if(!last)return;const base0=last.base0;const ig={cum:last.ig.cum.map((v,i)=>v-i*base0),switchAt:last.ig.switchAt},co={cum:last.co.cum.map((v,i)=>v-i*base0)};const W2=ys.clientWidth,H=ys.clientHeight;if(!W2||!H)return;
+ const L=56,Rr=14,Tp=14,B=28,ymax=Math.max(ig.cum[24],co.cum[24],1e5)*1.12;
+ const X=i=>L+i/24*(W2-L-Rr),Y=y=>Tp+(1-y/ymax)*(H-Tp-B);
+ let s='';const step=ymax>4e6?1e6:(ymax>1.5e6?5e5:(ymax>6e5?2e5:1e5));
+ for(let t=0;t<=ymax;t+=step)s+='<line x1="'+L+'" x2="'+(W2-Rr)+'" y1="'+Y(t)+'" y2="'+Y(t)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(Y(t)+4)+'" text-anchor="end" font-size="11" fill="var(--mut)">'+fmt(t/1e5)+'L</text>';
+ for(const mo of [0,6,12,18,24])s+='<text x="'+X(mo)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mut)">'+(mo===0?'today':'month '+mo)+'</text>';
+ if(ig.switchAt){const x=X(ig.switchAt);s+='<line x1="'+x+'" x2="'+x+'" y1="'+Tp+'" y2="'+(H-B)+'" stroke="#ff6b5a" stroke-dasharray="4 4"/><text x="'+Math.min(x+6,W2-Rr-120)+'" y="'+(Tp+12)+'" font-size="12" fill="#ff6b5a">category changes for good</text>'}
+ const line=(arr,col)=>'<polyline fill="none" stroke="'+col+'" stroke-width="3" points="'+arr.map((v,i)=>X(i)+','+Y(v)).join(' ')+'"/>';
+ s+=line(ig.cum,'#ff6b5a')+line(co.cum,'var(--heat)');
+ let yi=Y(ig.cum[24])-8,yc=Y(co.cum[24])-8;if(Math.abs(yi-yc)<18){if(ig.cum[24]>=co.cum[24])yc=yi+20;else yi=yc+20}
+ const lab=(y,col,txt)=>'<text x="'+(W2-Rr-4)+'" y="'+Math.max(12,Math.min(H-B-4,y))+'" text-anchor="end" font-size="12" font-weight="600" fill="'+col+'" paint-order="stroke" stroke="var(--bg)" stroke-width="4">'+txt+'</text>';
+ s+=lab(yi,'#ff6b5a','Ignore it: '+lakh(ig.cum[24]))+lab(yc,'var(--heat)',(S.ctrl==='on'?'Controller: ':'This setting: ')+lakh(co.cum[24]));
+ ys.innerHTML=s;
+}
+const ro=new ResizeObserver(()=>{drawDay();drawYear()});ro.observe(ds);ro.observe(ys);
+$('controls').addEventListener('input',e=>{const id=e.target.id;if(!(id in S))return;S[id]=e.target.type==='range'?+e.target.value:e.target.value;render()});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;Object.assign(S,PRESETS[b.dataset.i].s);render()});
+render();
+}
+</script>
+</body>
+</html>
